@@ -1,0 +1,6 @@
+# .gitignore
+.env
+.tmp_dagster_home*/
+__pycache__/
+*.pyc
+.venv/
