@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # etl_pipeline
 
 This is a [Dagster](https://dagster.io/) project scaffolded with [`dagster project scaffold`](https://docs.dagster.io/guides/build/projects/creating-a-new-project).
@@ -45,3 +46,6 @@ Once your Dagster Daemon is running, you can start turning on schedules and sens
 The easiest way to deploy your Dagster project is to use Dagster+.
 
 Check out the [Dagster+ documentation](https://docs.dagster.io/dagster-plus/) to learn more.
+=======
+ok!
+>>>>>>> 02ca2b3f3c98b2b65108992c138be658b7886e42
