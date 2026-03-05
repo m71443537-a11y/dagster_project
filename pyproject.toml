@@ -7,9 +7,11 @@ requires-python = ">=3.10,<3.15"
 dependencies = [
     "dagster",
     "dagster-cloud",
-    "dagster-pandas",   # ← add this
-    "pandas",           # ← add this
-    "sqlalchemy",       # ← add this
+    "dagster-pandas",        # ← add this
+    "pandas",                # ← add this
+    "sqlalchemy",            # ← add this
+    "psycopg2-binary",       # ← THIS was missing! causes your error
+    "python-dotenv",         # ← add this
 ]
 
 [project.optional-dependencies]

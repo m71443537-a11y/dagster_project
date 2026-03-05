@@ -7,7 +7,7 @@ from dagster import (
     MaterializeResult,
     MetadataValue,
 )
-from .resource import DatabaseResource
+from .resources import DatabaseResource
 import pandas as pd
 
 
