@@ -1,17 +1,17 @@
 [project]
 name = "etl_pipeline"
 version = "0.1.0"
-description = "Add your description here"
+description = "Dagster ETL Pipeline"
 readme = "README.md"
 requires-python = ">=3.10,<3.15"
 dependencies = [
     "dagster",
     "dagster-cloud",
-    "dagster-pandas",        # ← add this
-    "pandas",                # ← add this
-    "sqlalchemy",            # ← add this
-    "psycopg2-binary",       # ← THIS was missing! causes your error
-    "python-dotenv",         # ← add this
+    "dagster-pandas",
+    "pandas",
+    "sqlalchemy",
+    "psycopg2-binary",
+    "python-dotenv",
 ]
 
 [project.optional-dependencies]
