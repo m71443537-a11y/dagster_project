@@ -10,7 +10,7 @@ from .assets import (
     check_no_nulls,
     check_positive_quantity,
 )
-from .resources import DatabaseResource
+from .resource import DatabaseResource
 from .schedules import daily_etl_schedule, hourly_schedule
 from .sensors import new_orders_sensor, new_file_sensor
 from .jobs import etl_job
