@@ -1,0 +1,4 @@
+locations:
+- code_source:
+    module_name: etl_pipeline.definitions
+  location_name: etl_pipeline
