@@ -2,45 +2,57 @@
 import os
 from dotenv import load_dotenv
 from dagster import Definitions
+from .config import config, DAGSTER_ENV
 from .assets import (
-    raw_orders,
-    clean_orders,
-    load_orders,
-    orders_summary,
-    check_no_nulls,
-    check_positive_quantity,
+    # Ingestion
+    raw_orders, customers, products,
+    # Transform
+    clean_orders, enriched_orders,
+    revenue_summary, vip_customers, pipeline_metrics,
+    # Load
+    load_clean_orders, load_enriched_orders,
+    load_revenue_summary, load_vip_customers,
+    load_pipeline_metrics,
+    # Checks
+    check_no_nulls, check_positive_quantity,
+    check_no_missing_customers, check_revenue_positive,
 )
 from .resources import DatabaseResource
 from .schedules import daily_etl_schedule, hourly_schedule
 from .sensors import new_orders_sensor, new_file_sensor
 from .jobs import etl_job
 
-# ✅ load_dotenv works locally (reads .env)
-# ✅ In cloud it does nothing (cloud injects env vars directly)
-load_dotenv()
-
-source_db_conn = os.getenv("SOURCE_DB_CONN")
-target_db_conn = os.getenv("TARGET_DB_CONN")
-
-if not source_db_conn:
-    raise ValueError(
-        "SOURCE_DB_CONN is not set! "
-        "Locally: add it to .env file. "
-        "Cloud: add it to Dagster Cloud Environment Variables."
-    )
-if not target_db_conn:
-    raise ValueError(
-        "TARGET_DB_CONN is not set! "
-        "Locally: add it to .env file. "
-        "Cloud: add it to Dagster Cloud Environment Variables."
-    )
+load_dotenv(override=False)
 
 defs = Definitions(
-    assets=[raw_orders, clean_orders, load_orders, orders_summary],
-    asset_checks=[check_no_nulls, check_positive_quantity],
+    assets=[
+        # Ingestion
+        raw_orders, customers, products,
+        # Transform
+        clean_orders, enriched_orders,
+        revenue_summary, vip_customers, pipeline_metrics,
+        # Load
+        load_clean_orders, load_enriched_orders,
+        load_revenue_summary, load_vip_customers,
+        load_pipeline_metrics,
+    ],
+    asset_checks=[
+        check_no_nulls,
+        check_positive_quantity,
+        check_no_missing_customers,
+        check_revenue_positive,
+    ],
     resources={
-        "source_db": DatabaseResource(connection_string=source_db_conn),
-        "target_db": DatabaseResource(connection_string=target_db_conn),
+        "source_db": DatabaseResource(
+            connection_string=config["source_db"],
+            db_schema=config["schema"],
+            batch_size=config["batch_size"],
+        ),
+        "target_db": DatabaseResource(
+            connection_string=config["target_db"],
+            db_schema=config["schema"],
+            batch_size=config["batch_size"],
+        ),
     },
     schedules=[daily_etl_schedule, hourly_schedule],
     sensors=[new_orders_sensor, new_file_sensor],
