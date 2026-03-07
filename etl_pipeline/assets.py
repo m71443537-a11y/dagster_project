@@ -26,6 +26,7 @@ def raw_orders(
 ) -> pd.DataFrame:
     df = source_db.read_table("raw_orders")
     context.log.info(f"Extracted {len(df)} raw orders")
+    context.log.info(f"Columns: {list(df.columns)}")
     return df
 
 
@@ -40,6 +41,7 @@ def customers(
 ) -> pd.DataFrame:
     df = source_db.read_table("customers")
     context.log.info(f"Extracted {len(df)} customers")
+    context.log.info(f"Columns: {list(df.columns)}")
     return df
 
 
@@ -54,6 +56,7 @@ def products(
 ) -> pd.DataFrame:
     df = source_db.read_table("products")
     context.log.info(f"Extracted {len(df)} products")
+    context.log.info(f"Columns: {list(df.columns)}")
     return df
 
 
@@ -73,7 +76,6 @@ def clean_orders(
 
     rows_before = len(raw_orders)
 
-    # Clean steps
     df = raw_orders.dropna(subset=["quantity", "amount"])
     df = df[df["status"] == "completed"].copy()
     df["date"]     = pd.to_datetime(df["date"])
@@ -109,12 +111,13 @@ def enriched_orders(
     products: pd.DataFrame,
 ) -> MaterializeResult:
 
-    # Join orders with customers
+    # ── Customers merge — defensive ──────────────────
+    context.log.info(f"Customers columns: {list(customers.columns)}")
     customer_cols = ["customer_id", "name", "city"]
     if "segment" in customers.columns:
         customer_cols.append("segment")
-
-    context.log.info(f"Customer columns available: {list(customers.columns)}")
+    else:
+        context.log.warning("'segment' column missing — skipping")
 
     df = clean_orders.merge(
         customers[customer_cols],
@@ -122,28 +125,44 @@ def enriched_orders(
         how="left",
     )
 
-    # Join with products
+    # ── Products merge — defensive ───────────────────
+    context.log.info(f"Products columns: {list(products.columns)}")
+
+    # Make a safe copy to avoid modifying original
+    products_safe = products.copy()
+
+    # Add missing columns with defaults
+    if "cost" not in products_safe.columns:
+        context.log.warning("'cost' column missing — defaulting to 0.0")
+        products_safe["cost"] = 0.0
+
+    if "stock" not in products_safe.columns:
+        context.log.warning("'stock' column missing — defaulting to 0")
+        products_safe["stock"] = 0
+
+    product_cols = ["product_id", "name", "category", "price", "cost"]
+
     df = df.merge(
-        products[["product_id","name","category","price","cost"]],
+        products_safe[product_cols],
         on="product_id",
         how="left",
-        suffixes=("","_product"),
+        suffixes=("", "_product"),
     )
 
-    # Calculate profit per order
+    # ── Calculate profit ─────────────────────────────
     df["profit"] = df["amount"] - (df["cost"] * df["quantity"])
 
     context.log.info(f"Enriched {len(df)} orders")
-    context.log.info(f"Columns: {list(df.columns)}")
+    context.log.info(f"Final columns: {list(df.columns)}")
 
     return MaterializeResult(
         value=df,
         metadata={
-            "rows":         MetadataValue.int(len(df)),
-            "columns":      MetadataValue.int(len(df.columns)),
-            "total_revenue":MetadataValue.float(float(df["amount"].sum())),
-            "total_profit": MetadataValue.float(float(df["profit"].sum())),
-            "preview":      MetadataValue.md(df.head().to_markdown()),
+            "rows":          MetadataValue.int(len(df)),
+            "columns":       MetadataValue.int(len(df.columns)),
+            "total_revenue": MetadataValue.float(float(df["amount"].sum())),
+            "total_profit":  MetadataValue.float(float(df["profit"].sum())),
+            "preview":       MetadataValue.md(df.head().to_markdown()),
         }
     )
 
@@ -158,23 +177,24 @@ def revenue_summary(
     enriched_orders: pd.DataFrame,
 ) -> MaterializeResult:
 
+    # Use name_product if exists else name
+    name_col = "name_product" if "name_product" in enriched_orders.columns else "name"
+
     df = (
         enriched_orders
-        .groupby(["date", "product_id", "name_product", "category"])
+        .groupby(["date", "product_id", name_col, "category"])
         .agg(
-            total_orders  =("order_id", "count"),
-            total_quantity=("quantity", "sum"),
-            total_revenue =("amount",   "sum"),
-            total_profit  =("profit",   "sum"),
+            total_orders  =("order_id",  "count"),
+            total_quantity=("quantity",  "sum"),
+            total_revenue =("amount",    "sum"),
+            total_profit  =("profit",    "sum"),
         )
         .reset_index()
         .sort_values("total_revenue", ascending=False)
     )
 
     context.log.info(f"Revenue summary: {len(df)} product-date combinations")
-    context.log.info(
-        f"Total revenue: ${df['total_revenue'].sum():.2f}"
-    )
+    context.log.info(f"Total revenue: ${df['total_revenue'].sum():.2f}")
 
     return MaterializeResult(
         value=df,
@@ -201,25 +221,24 @@ def vip_customers(
     enriched_orders: pd.DataFrame,
 ) -> MaterializeResult:
 
-    # Calculate total spend per customer
     group_cols = ["customer_id", "name", "city"]
     if "segment" in enriched_orders.columns:
         group_cols.append("segment")
+
     customer_spend = (
         enriched_orders
         .groupby(group_cols)
         .agg(
-            total_orders =("order_id", "count"),
-            total_spent  =("amount",   "sum"),
-            total_profit =("profit",   "sum"),
-            first_order  =("date",     "min"),
-            last_order   =("date",     "max"),
+            total_orders=("order_id", "count"),
+            total_spent =("amount",   "sum"),
+            total_profit=("profit",   "sum"),
+            first_order =("date",     "min"),
+            last_order  =("date",     "max"),
         )
         .reset_index()
         .sort_values("total_spent", ascending=False)
     )
 
-    # VIP threshold — spent more than $50
     vip_df = customer_spend[
         customer_spend["total_spent"] > 50
     ].copy()
@@ -230,7 +249,6 @@ def vip_customers(
 
     context.log.info(f"Found {len(vip_df)} VIP customers")
     context.log.info(
-        f"VIP breakdown: "
         f"Gold={len(vip_df[vip_df['vip_tier']=='Gold'])}, "
         f"Silver={len(vip_df[vip_df['vip_tier']=='Silver'])}"
     )
@@ -238,14 +256,14 @@ def vip_customers(
     return MaterializeResult(
         value=vip_df,
         metadata={
-            "total_vips":   MetadataValue.int(len(vip_df)),
-            "gold_vips":    MetadataValue.int(
-                len(vip_df[vip_df["vip_tier"]=="Gold"])
+            "total_vips":  MetadataValue.int(len(vip_df)),
+            "gold_vips":   MetadataValue.int(
+                len(vip_df[vip_df["vip_tier"] == "Gold"])
             ),
-            "silver_vips":  MetadataValue.int(
-                len(vip_df[vip_df["vip_tier"]=="Silver"])
+            "silver_vips": MetadataValue.int(
+                len(vip_df[vip_df["vip_tier"] == "Silver"])
             ),
-            "preview":      MetadataValue.md(vip_df.to_markdown()),
+            "preview":     MetadataValue.md(vip_df.to_markdown()),
         }
     )
 
@@ -263,11 +281,11 @@ def pipeline_metrics(
     vip_customers: pd.DataFrame,
 ) -> MaterializeResult:
 
-    total_raw       = len(raw_orders)
-    total_clean     = len(clean_orders)
-    total_enriched  = len(enriched_orders)
-    dropped         = total_raw - total_clean
-    quality_score   = round((total_clean / total_raw) * 100, 2)
+    total_raw      = len(raw_orders)
+    total_clean    = len(clean_orders)
+    total_enriched = len(enriched_orders)
+    dropped        = total_raw - total_clean
+    quality_score  = round((total_clean / total_raw) * 100, 2)
 
     df = pd.DataFrame([{
         "run_date":          pd.Timestamp.now(),
@@ -392,8 +410,10 @@ def load_pipeline_metrics(
     target_db: DatabaseResource,
 ) -> MaterializeResult:
     rows = target_db.load_dataframe(pipeline_metrics, "pipeline_metrics")
-    context.log.info(f"Loaded pipeline metrics — quality score: "
-                     f"{pipeline_metrics['quality_score_pct'].values[0]}%")
+    context.log.info(
+        f"Loaded pipeline metrics — "
+        f"quality score: {pipeline_metrics['quality_score_pct'].values[0]}%"
+    )
     return MaterializeResult(
         metadata={
             "rows_loaded":   MetadataValue.int(rows),
@@ -437,7 +457,7 @@ def check_positive_quantity(clean_orders: pd.DataFrame) -> AssetCheckResult:
     description="No unmatched customers after join",
 )
 def check_no_missing_customers(
-    enriched_orders: pd.DataFrame
+    enriched_orders: pd.DataFrame,
 ) -> AssetCheckResult:
     missing = int(enriched_orders["name"].isnull().sum())
     return AssetCheckResult(
@@ -451,7 +471,7 @@ def check_no_missing_customers(
     description="Total revenue must be greater than zero",
 )
 def check_revenue_positive(
-    revenue_summary: pd.DataFrame
+    revenue_summary: pd.DataFrame,
 ) -> AssetCheckResult:
     total = float(revenue_summary["total_revenue"].sum())
     return AssetCheckResult(

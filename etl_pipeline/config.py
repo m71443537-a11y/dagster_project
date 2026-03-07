@@ -22,21 +22,20 @@ if DAGSTER_ENV not in ["dev", "staging", "prod"]:
     )
 
 
+# etl_pipeline/config.py
 def build_conn_with_schema(schema: str) -> str:
-    """
-    Add schema to unpooled Neon connection string.
-    Works by setting options parameter correctly.
-    """
-    # ✅ Remove any existing options/sslmode params
-    base = NEON_CONN
-    if "?" in base:
-        base = base.split("?")[0]   # strip everything after ?
+    """Add schema search path to Neon connection string."""
+    # Strip ALL existing parameters
+    if "?" in NEON_CONN:
+        base = NEON_CONN.split("?")[0]
+    else:
+        base = NEON_CONN
 
-    # ✅ Build clean connection with schema + ssl
+    # Build clean connection with schema + ssl only
     return (
         f"{base}"
-        f"?options=-c%20search_path%3D{schema}"  # sets schema
-        f"&sslmode=require"                       # keeps SSL
+        f"?options=-c%20search_path%3D{schema}"
+        f"&sslmode=require"
     )
 
 
